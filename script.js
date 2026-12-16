@@ -457,7 +457,7 @@ function renderUI() {
     apply("github.contributionsTitle", ui.github.contributionsTitle);
     const graph = document.querySelector('[data-ui="github.graph"]');
     if (graph && PORTFOLIO.profile && PORTFOLIO.profile.githubUser) {
-      graph.src = `https://ghchart.rshah.org/00E5FF/${PORTFOLIO.profile.githubUser}`;
+      graph.src = `https://ghchart.rshah.org/2ea043/${PORTFOLIO.profile.githubUser}`;
     }
   }
   if (ui.contact) {
@@ -995,148 +995,187 @@ function initProjectFilters() {
 /* ============================================================
    GITHUB API - LOAD PROJECTS
    ============================================================ */
-function loadGitHubProjects() {
-  const grid = document.getElementById("project-grid");
-  const status = document.getElementById("projects-status");
-  if (!grid) return;
+const GITHUB_REPO_CACHE_TTL = 6 * 60 * 60 * 1000;
+const GITHUB_REPO_CACHE_PREFIX = "portfolio-github-repos-v1:";
+const GITHUB_REPO_RETRY_KEY = GITHUB_REPO_CACHE_PREFIX + GITHUB_USER + ":retry";
 
-  const existingFeatured = new Set(["online_courses-", "tik-tak-toe"]);
-
-  fetch(`https://api.github.com/users/${GITHUB_USER}/repos?sort=updated&per_page=100`)
-    .then(res => {
-      if (!res.ok) throw new Error("GitHub API error");
-      return res.json();
-    })
-    .then(repos => {
-      status.textContent = "";
-
-      const validRepos = repos.filter(r => !r.fork && !r.archived && !existingFeatured.has(r.name));
-
-      const synced = validRepos.slice(0, 6);
-
-      synced.forEach(repo => {
-        const tags = mapRepoTags(repo);
-        const typeLabel = getRepoTypeLabel(repo);
-        const categories = getRepoCategories(repo);
-        const lang = repo.language || "Unknown";
-        const langColor = getLanguageColor(lang);
-
-        const article = document.createElement("article");
-        article.className = "project-card glass tilt-target";
-        article.dataset.tags = tags;
-        article.dataset.tiltStrength = "8";
-        article.setAttribute("data-reveal", "");
-
-        const imgSlug = repo.name.replace(/[^a-zA-Z0-9]/g, '-').toLowerCase();
-        const onlineSrc = `https://picsum.photos/seed/${imgSlug}/600/400`;
-
-        article.innerHTML = `
-          <div class="project-image">
-            <img src="${imgSlug}.jpg"
-                 alt="${repo.name}"
-                 loading="lazy"
-                 onerror="this.src='${imgSlug}.jpeg';this.onerror=function(){this.src='${imgSlug}.png';this.onerror=function(){this.src='${imgSlug}.webp';this.onerror=function(){this.src='${onlineSrc}';this.onerror=function(){this.style.display='none';this.parentElement.querySelector('.project-img-fallback').style.display='flex'}}}}">
-            <div class="project-img-fallback" style="display:none;background:linear-gradient(135deg,var(--surface),var(--bg-secondary));align-items:center;justify-content:center;position:absolute;inset:0;">
-              ${iconSVG("database", 48)}
-            </div>
-            <div class="project-overlay">
-              <div class="project-links">
-                ${repo.homepage ? `<a href="${repo.homepage}" target="_blank" rel="noopener noreferrer" class="project-link-btn" aria-label="View Live Demo">
-                  ${iconSVG("external", 18)}
-                </a>` : ''}
-                <a href="${repo.html_url}" target="_blank" rel="noopener noreferrer" class="project-link-btn" aria-label="View GitHub Repository">
-                  ${iconSVG("github", 18)}
-                </a>
-                <button class="project-link-btn" aria-label="View Details">
-                  ${iconSVG("dots", 18)}
-                </button>
-              </div>
-            </div>
-            <div class="project-tech">
-              <span class="tech-chip">${lang}</span>
-            </div>
-          </div>
-          <div class="project-info">
-            <div class="project-eyebrow">
-              <span class="project-type">GitHub</span>
-              <span class="project-category">${typeLabel}</span>
-            </div>
-            <h3 class="project-title">${repo.name.replace(/[-_]/g, " ")}</h3>
-            <p class="project-desc">${repo.description || uiText("github.repoFallbackDesc", "A project on GitHub. Click to explore the repository.")}</p>
-            <div class="project-footer">
-              <div class="project-meta">
-                <span class="project-lang">
-                  <span class="lang-dot" style="background: ${langColor}"></span>
-                  ${lang}
-                </span>
-                ${repo.stargazers_count > 0 ? `<span style="font-size:0.8rem;color:var(--muted);margin-left:8px;">★ ${repo.stargazers_count}</span>` : ''}
-              </div>
-              <a href="${repo.html_url}" target="_blank" rel="noopener noreferrer" class="project-link">
-                <span>${uiText("github.viewOnGitHub", "View on GitHub")}</span>
-                ${iconSVG("arrow", 16)}
-              </a>
-            </div>
-          </div>
-        `;
-
-        grid.appendChild(article);
-      });
-
-      // Update GitHub stats
-      const totalRepos = repos.filter(r => !r.fork && !r.archived).length;
-      const starCount = repos.reduce((sum, r) => sum + r.stargazers_count, 0);
-      const forkCount = repos.reduce((sum, r) => sum + r.forks_count, 0);
-      const activeCount = Math.min(repos.length, 6);
-      const langStats = buildLanguageStats(repos.filter(r => !r.fork));
-      const topLang = langStats.length > 0 ? langStats[0][0] : "N/A";
-      const langCount = langStats.length;
-
-      // Update hero stats
-      const repoCountEl = document.getElementById("repo-count");
-      const langCountEl = document.getElementById("language-count");
-      const starCountEl = document.getElementById("star-count");
-      const activeCountEl = document.getElementById("active-count");
-      if (repoCountEl) { repoCountEl.dataset.count = totalRepos; repoCountEl.textContent = "0"; }
-      if (langCountEl) { langCountEl.dataset.count = langCount; langCountEl.textContent = "0"; }
-      if (starCountEl) { starCountEl.dataset.count = starCount; starCountEl.textContent = "0"; }
-      if (activeCountEl) { activeCountEl.dataset.count = activeCount; activeCountEl.textContent = "0"; }
-
-      // Update GitHub section stats
-      const starGit = document.getElementById("star-count-github");
-      const activeGit = document.getElementById("active-count-github");
-      const topLangGit = document.getElementById("top-language-github");
-      const forkGit = document.getElementById("fork-count-github");
-      if (starGit) { starGit.dataset.count = starCount; starGit.textContent = "0"; }
-      if (activeGit) { activeGit.dataset.count = activeCount; activeGit.textContent = "0"; }
-      if (topLangGit) topLangGit.textContent = topLang;
-      if (forkGit) { forkGit.dataset.count = forkCount; forkGit.textContent = "0"; }
-
-      // Render language list
-      renderLanguageList(langStats);
-
-      // Render dynamic filter chips
-      renderLanguageFilters(langStats);
-
-      // Re-init effects
-      initTiltTargets();
-      initRevealAnimations();
-      setActiveProjectFilter("all");
-      initCountUp();
-      observeCountUp(".github-stat-number");
-
-    })
-    .catch(err => {
-      console.warn("GitHub API error:", err);
-      status.textContent = uiText("github.syncFallback", "GitHub sync currently unavailable. Showing featured projects.");
-      const fallback = document.createElement("p");
-      fallback.style.cssText = "text-align:center;color:var(--muted);padding:40px;";
-      fallback.textContent = uiText("github.visitProfile", "Live GitHub sync unavailable. Please visit my GitHub profile directly.");
-      grid.appendChild(fallback);
-      initCountUp();
-      observeCountUp(".github-stat-number");
-    });
+function readGitHubRepoCache() {
+  try {
+    const raw = localStorage.getItem(GITHUB_REPO_CACHE_PREFIX + GITHUB_USER);
+    if (!raw) return null;
+    const cache = JSON.parse(raw);
+    return Array.isArray(cache.repos) ? cache : null;
+  } catch (_) { return null; }
 }
 
+function getGitHubRetryAt() {
+  try { return Number(localStorage.getItem(GITHUB_REPO_RETRY_KEY)) || 0; }
+  catch (_) { return 0; }
+}
+
+function setGitHubRetryAt(timestamp) {
+  try { localStorage.setItem(GITHUB_REPO_RETRY_KEY, String(timestamp)); }
+  catch (_) { /* Storage may be unavailable. */ }
+}
+
+function clearGitHubRetryAt() {
+  try { localStorage.removeItem(GITHUB_REPO_RETRY_KEY); }
+  catch (_) { /* Storage may be unavailable. */ }
+}
+
+function writeGitHubRepoCache(repos) {
+  try {
+    localStorage.setItem(GITHUB_REPO_CACHE_PREFIX + GITHUB_USER, JSON.stringify({ savedAt: Date.now(), repos }));
+  } catch (_) { /* Storage may be unavailable in private or local-file browsing contexts. */ }
+}
+
+function setGitHubSyncStatus(message) {
+  const status = document.getElementById("projects-status");
+  if (!status) return;
+  status.replaceChildren();
+  if (!message) return;
+  const note = document.createElement("span");
+  note.textContent = message;
+  status.appendChild(note);
+  const link = document.createElement("a");
+  link.href = `https://github.com/${encodeURIComponent(GITHUB_USER)}?tab=repositories`;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.className = "github-sync-link";
+  link.textContent = "Browse all repositories";
+  status.appendChild(link);
+}
+
+function escapeGitHubHtml(value) {
+  return String(value == null ? "" : value).replace(/[&<>"']/g, char => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[char]));
+}
+
+function renderGitHubRepos(repos) {
+  const grid = document.getElementById("project-grid");
+  if (!grid || !Array.isArray(repos)) return;
+  grid.querySelectorAll("[data-github-repo]").forEach(card => card.remove());
+
+  const featuredNames = new Set(["online_courses-", "tik-tak-toe"]);
+  const ownRepos = repos.filter(repo => repo && !repo.fork && !repo.archived);
+  const synced = ownRepos.filter(repo => !featuredNames.has(repo.name)).slice(0, 6);
+
+  synced.forEach(repo => {
+    const tags = mapRepoTags(repo);
+    const typeLabel = getRepoTypeLabel(repo);
+    const lang = repo.language || "Unknown";
+    const langColor = getLanguageColor(lang);
+    const safeName = escapeGitHubHtml(repo.name);
+    const safeTitle = escapeGitHubHtml(repo.name.replace(/[-_]/g, " "));
+    const safeDescription = escapeGitHubHtml(repo.description || uiText("github.repoFallbackDesc", "A project on GitHub. Click to explore the repository."));
+    const safeUrl = escapeGitHubHtml(repo.html_url || `https://github.com/${GITHUB_USER}/${encodeURIComponent(repo.name)}`);
+    const safeHomepage = repo.homepage && /^https?:\/\//i.test(repo.homepage) ? escapeGitHubHtml(repo.homepage) : "";
+    const safeLanguage = escapeGitHubHtml(lang);
+
+    const article = document.createElement("article");
+    article.className = "project-card glass tilt-target github-project-card";
+    article.dataset.tags = tags;
+    article.dataset.tiltStrength = "5";
+    article.dataset.githubRepo = "true";
+    article.setAttribute("data-reveal", "");
+    article.innerHTML = `
+      <div class="project-image github-project-image">
+        <div class="github-project-art" aria-hidden="true"><span>${safeName}</span><i></i><i></i><i></i></div>
+        <div class="project-overlay"><div class="project-links">
+          ${safeHomepage ? `<a href="${safeHomepage}" target="_blank" rel="noopener noreferrer" class="project-link-btn" aria-label="View live demo">${iconSVG("external", 18)}</a>` : ""}
+          <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" class="project-link-btn" aria-label="View GitHub repository">${iconSVG("github", 18)}</a>
+        </div></div>
+        <div class="project-tech"><span class="tech-chip">${safeLanguage}</span></div>
+      </div>
+      <div class="project-info">
+        <div class="project-eyebrow"><span class="project-type">GitHub</span><span class="project-category">${escapeGitHubHtml(typeLabel)}</span></div>
+        <h3 class="project-title">${safeTitle}</h3>
+        <p class="project-desc">${safeDescription}</p>
+        <div class="project-footer">
+          <div class="project-meta"><span class="project-lang"><span class="lang-dot" style="background:${langColor}"></span>${safeLanguage}</span>${repo.stargazers_count > 0 ? `<span class="repo-stars">Stars: ${Number(repo.stargazers_count)}</span>` : ""}</div>
+          <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" class="project-link"><span>${uiText("github.viewOnGitHub", "View on GitHub")}</span>${iconSVG("arrow", 16)}</a>
+        </div>
+      </div>`;
+    grid.appendChild(article);
+  });
+
+  const starCount = repos.reduce((sum, repo) => sum + (Number(repo.stargazers_count) || 0), 0);
+  const forkCount = repos.reduce((sum, repo) => sum + (Number(repo.forks_count) || 0), 0);
+  const langStats = buildLanguageStats(ownRepos);
+  const topLang = langStats.length ? langStats[0][0] : "N/A";
+  const setCount = (id, value) => {
+    const el = document.getElementById(id);
+    if (el) { el.dataset.count = value; el.textContent = "0"; }
+  };
+  setCount("repo-count", ownRepos.length);
+  setCount("language-count", langStats.length);
+  setCount("star-count", starCount);
+  setCount("active-count", synced.length);
+  setCount("star-count-github", starCount);
+  setCount("active-count-github", synced.length);
+  setCount("fork-count-github", forkCount);
+  const topLangEl = document.getElementById("top-language-github");
+  if (topLangEl) topLangEl.textContent = topLang;
+
+  renderLanguageList(langStats);
+  renderLanguageFilters(langStats);
+  initTiltTargets();
+  initRevealAnimations();
+  setActiveProjectFilter("all");
+  initCountUp();
+  observeCountUp(".github-stat-number");
+}
+
+function loadGitHubProjects() {
+  const grid = document.getElementById("project-grid");
+  if (!grid) return;
+
+  const cache = readGitHubRepoCache();
+  if (cache) renderGitHubRepos(cache.repos);
+
+  if (Date.now() < getGitHubRetryAt()) {
+    setGitHubSyncStatus(cache
+      ? "Showing your saved GitHub projects while the API limit resets."
+      : "Showing selected projects while GitHub's public API limit resets.");
+    if (!cache) { initCountUp(); observeCountUp(".github-stat-number"); }
+    return;
+  }
+
+  if (cache && Date.now() - cache.savedAt < GITHUB_REPO_CACHE_TTL) {
+    setGitHubSyncStatus("");
+    return;
+  }
+
+  setGitHubSyncStatus(cache ? "Refreshing your saved GitHub projects..." : "Loading projects from GitHub...");
+  fetch(`https://api.github.com/users/${encodeURIComponent(GITHUB_USER)}/repos?sort=updated&per_page=100`, {
+    headers: { Accept: "application/vnd.github+json" }
+  })
+    .then(async response => {
+      if (!response.ok) {
+        const error = new Error(`GitHub API returned ${response.status}`);
+        const reset = Number(response.headers.get("X-RateLimit-Reset")) * 1000;
+        const retryAfter = Number(response.headers.get("Retry-After")) * 1000;
+        error.retryAt = Math.max(reset || 0, retryAfter ? Date.now() + retryAfter : 0);
+        throw error;
+      }
+      const repos = await response.json();
+      if (!Array.isArray(repos)) throw new Error("GitHub returned an unexpected response");
+      writeGitHubRepoCache(repos);
+      clearGitHubRetryAt();
+      renderGitHubRepos(repos);
+      setGitHubSyncStatus("");
+    })
+    .catch(err => {
+      console.warn("GitHub repository sync deferred:", err);
+      const retryAt = err.retryAt > Date.now() ? err.retryAt : Date.now() + 15 * 60 * 1000;
+      setGitHubRetryAt(retryAt);
+      setGitHubSyncStatus(cache
+        ? "Showing your saved GitHub projects; the live refresh is temporarily unavailable."
+        : "Showing selected projects while GitHub's public API is temporarily unavailable.");
+      if (!cache) { initCountUp(); observeCountUp(".github-stat-number"); }
+    });
+}
 function getLanguageColor(lang) {
   const colors = {
     "JavaScript": "#F7DF1E",
